@@ -54,7 +54,7 @@ class MainActivity: Activity() {
     }
     private fun label(value:String,size:Int=15,action:(()->Unit)?=null)=TextView(this).apply {
         text=value; textSize=size.toFloat(); gravity=Gravity.CENTER
-        setTextColor(primary); typeface=Typeface.create("sans-serif-medium",0)
+        setTextColor(primary); typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
         if(action!=null) { background=pill(mint); setOnClickListener { action() } }
     }
     override fun onCreate(state:Bundle?) {
@@ -91,7 +91,6 @@ class MainActivity: Activity() {
             tintField()
             inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             hint=t("输入或粘贴原文…","Type or paste text…")
-            id=100
         }
         result=TextView(this).apply {
             hint=t("译文","Translation")
