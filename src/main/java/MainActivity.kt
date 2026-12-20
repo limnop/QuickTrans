@@ -41,7 +41,7 @@ class MainActivity: Activity() {
         contentDescription=desc
         setColorFilter(fg)
         background=pill(bg)
-        setOnClickListener { action() }
+        onTap { action() }
     }
     private fun dp(i:Int)=(resources.displayMetrics.density*i).toInt()
     private fun box(color:Int,r:Int=20)=GradientDrawable().apply { setColor(color); cornerRadius=dp(r).toFloat() }
@@ -55,7 +55,7 @@ class MainActivity: Activity() {
     private fun label(value:String,size:Int=15,action:(()->Unit)?=null)=TextView(this).apply {
         text=value; textSize=size.toFloat(); gravity=Gravity.CENTER
         setTextColor(primary); typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
-        if(action!=null) { background=pill(mint); setOnClickListener { action() } }
+        if(action!=null) { background=pill(mint); onTap { action() } }
     }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
@@ -210,6 +210,7 @@ class MainActivity: Activity() {
     private fun choose(first:Boolean) {
         val offset=if(first) 0 else 1
         AlertDialog.Builder(this).setItems(languages.drop(offset).toTypedArray()){ _,i ->
+            source.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if(first) from=i else to=i+1
             if(from==to) { if(first) to=if(from==1) 2 else 1 else from=0 }
             refresh(); schedule()
@@ -286,7 +287,7 @@ class MainActivity: Activity() {
 
     private fun AlertDialog.decorate() {
         window?.setBackgroundDrawable(android.graphics.drawable.InsetDrawable(box(Color.WHITE,28),dp(12)))
-        getButton(-2).apply { setTextColor(primary); background=pill(Color.TRANSPARENT) }
+        getButton(-2).apply { onTap { dismiss() };  setTextColor(primary); background=pill(Color.TRANSPARENT) }
         getButton(-1).apply { setTextColor(Color.WHITE); background=pill(primary) }
     }
     private fun EditText.tintField() {
@@ -307,8 +308,8 @@ class MainActivity: Activity() {
         val language=label("") {}
         fun update() { language.text=t("界面语言","Interface")+"  ·  "+options[ui]+" ▾" }
         update()
-        language.setOnClickListener {
-            AlertDialog.Builder(this).setItems(options.toTypedArray()){ _,i -> ui=i; update() }.show()
+        language.onTap {
+            AlertDialog.Builder(this).setItems(options.toTypedArray()){ _,i -> language.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); ui=i; update() }.show()
         }
         form.put(language,-1,44)
         val presets=row()
@@ -328,17 +329,17 @@ class MainActivity: Activity() {
         val dialog=AlertDialog.Builder(this).setTitle(t("设置","Settings")).setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton(t("取消","Cancel"),null).setPositiveButton(t("保存","Save"),null).show()
         dialog.decorate()
-        dialog.getButton(-1).setOnClickListener {
+        dialog.getButton(-1).onTap {
             val url=base.text.toString().trim().trimEnd('/')
             val id=model.text.toString().trim()
             val token=key.text.toString().trim()
-            if(runCatching { endpoint(url) }.isFailure) { base.error="HTTPS Base URL"; return@setOnClickListener }
-            if(id.isEmpty()) { model.error="Model"; return@setOnClickListener }
+            if(runCatching { endpoint(url) }.isFailure) { base.error="HTTPS Base URL"; return@onTap }
+            if(id.isEmpty()) { model.error="Model"; return@onTap }
             if(token.isEmpty() && setting("key").isNotEmpty() && url!=setting("base")) {
-                key.error=t("请为该地址输入 Key","Enter a key for this URL"); return@setOnClickListener
+                key.error=t("请为该地址输入 Key","Enter a key for this URL"); return@onTap
             }
             val secret=if(token.isEmpty()) setting("key") else runCatching { Vault.encrypt(token) }.getOrElse {
-                key.error="Android Keystore"; return@setOnClickListener
+                key.error="Android Keystore"; return@onTap
             }
             val choice=if(ui==0) "" else options[ui]
             val changed=choice!=setting("ui")
@@ -367,7 +368,7 @@ class MainActivity: Activity() {
                 holder.addView(View(this).apply {
                     background=pill(color)
                     contentDescription="#%06X".format(color and 0xffffff)
-                    setOnClickListener { select(color) }
+                    onTap { select(color) }
                 },FrameLayout.LayoutParams(dp(38),dp(38),Gravity.CENTER))
                 band.put(holder,0,48,1f)
             }
@@ -394,8 +395,8 @@ class MainActivity: Activity() {
             .setNegativeButton(t("取消","Cancel"),null).setPositiveButton(t("应用","Apply"),null).show()
         picker=dialog
         dialog.decorate()
-        dialog.getButton(-1).setOnClickListener {
-            val color=parsed() ?: run { hex.error="#RRGGBB"; return@setOnClickListener }
+        dialog.getButton(-1).onTap {
+            val color=parsed() ?: run { hex.error="#RRGGBB"; return@onTap }
             prefs.edit().putInt("seed",color).apply()
             dialog.dismiss()
             recreate()
