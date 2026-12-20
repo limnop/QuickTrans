@@ -21,8 +21,26 @@ fun View.onTap(action:()->Unit) {
         addState(intArrayOf(android.R.attr.state_pressed),scaleTo(.91f,70))
         addState(intArrayOf(),scaleTo(1f,210))
     }
+    isSoundEffectsEnabled=false
     setOnClickListener {
+        var owner=context
+        while(owner is android.content.ContextWrapper && owner !is MainActivity) owner=owner.baseContext
+        (owner as? MainActivity)?.playTap()
         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         action()
     }
+}
+
+class TapSound(context:android.content.Context) {
+    private val audio=context.getSystemService(android.media.AudioManager::class.java)
+    private val pool=android.media.SoundPool.Builder().setMaxStreams(3)
+        .setAudioAttributes(android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION).build()).build()
+    private val sample=pool.load(context,R.raw.tap,1)
+    fun play() {
+        if(audio.ringerMode==android.media.AudioManager.RINGER_MODE_NORMAL)
+            pool.play(sample,.55f,.55f,1,0,1f)
+    }
+    fun release()=pool.release()
 }

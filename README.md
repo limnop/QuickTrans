@@ -9,3 +9,5 @@ Kotlin 原生 Android 翻译工具，Android 10 起可用。使用 JDK 17 或 21
 右上角调色板支持六种预设、#RRGGBB 和图片取色。图片通过系统文件选择器读取，在本机缩小后用 Celebi 量化、Score 排序，再用 HCT 生成色阶。无需系统动态配色。src/main/java/colors 下的算法源自 Google Material Components Android 1.12.0，移除了 AndroidX RestrictTo 注解及其导入，许可证见该目录 LICENSE。
 
 翻译协议将原文序列化为单独的 JSON 数据记录。模型需仅返回带 translation 字符串字段的 JSON 对象。客户端拒绝格式异常的结果，无法自动判断字段内容是否忠实。模拟器测试位于 src/androidTest。
+
+0.3 提供八个 Chat Completions 预设。每个 Base URL 分别保存模型名和加密后的 Key。切换服务后，已输入的内容需要点重译才会发送到新地址。自定义地址请完整填写至版本路径。按键音仅用于应用按钮，可在设置内关闭，使用媒体音量，静音和振动模式下不播放。

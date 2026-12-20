@@ -57,8 +57,13 @@ class MainActivity: Activity() {
         setTextColor(primary); typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL)
         if(action!=null) { background=pill(mint); onTap { action() } }
     }
+    private lateinit var tapSound:TapSound
+    fun playTap() {
+        if(prefs.getBoolean("sounds",true)) tapSound.play()
+    }
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
+        tapSound=TapSound(this)
         if(Build.VERSION.SDK_INT>=30) window.setDecorFitsSystemWindows(false)
         from=prefs.getInt("from",0); to=prefs.getInt("to",1); style=prefs.getInt("style",0)
         val root=row(true)
@@ -210,11 +215,12 @@ class MainActivity: Activity() {
     private fun choose(first:Boolean) {
         val offset=if(first) 0 else 1
         AlertDialog.Builder(this).setItems(languages.drop(offset).toTypedArray()){ _,i ->
+            playTap()
             source.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if(first) from=i else to=i+1
             if(from==to) { if(first) to=if(from==1) 2 else 1 else from=0 }
             refresh(); schedule()
-        }.show()
+        }.show().listView.isSoundEffectsEnabled=false
     }
     private fun swap() {
         val old=source.text.toString()
@@ -282,7 +288,7 @@ class MainActivity: Activity() {
         }.also { source.postDelayed(it,delay) }
     }
     override fun onDestroy() {
-        cancel(); source.removeCallbacks(show); pool.shutdown(); super.onDestroy()
+        cancel(); source.removeCallbacks(show); pool.shutdown(); tapSound.release(); super.onDestroy()
     }
 
     private fun AlertDialog.decorate() {
@@ -309,22 +315,55 @@ class MainActivity: Activity() {
         fun update() { language.text=t("界面语言","Interface")+"  ·  "+options[ui]+" ▾" }
         update()
         language.onTap {
-            AlertDialog.Builder(this).setItems(options.toTypedArray()){ _,i -> language.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); ui=i; update() }.show()
+            AlertDialog.Builder(this).setItems(options.toTypedArray()){ _,i -> playTap(); language.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); ui=i; update() }.show().listView.isSoundEffectsEnabled=false
         }
         form.put(language,-1,44)
-        val presets=row()
-        form.put(presets,-1,40)
-        val base=field("Base URL",setting("base","https://api.openai.com/v1"))
-        val model=field(t("模型","Model"),setting("model","gpt-4o-mini"))
+        var sounds=prefs.getBoolean("sounds",true)
+        val sound=label("").apply { background=pill(mint) }
+        fun showSound() {
+            sound.text=t("按键音","Button sounds")+"  ·  "+if(sounds) t("开","On") else t("关","Off")
+        }
+        showSound()
+        sound.onTap {
+            sounds=!sounds
+            if(sounds && !prefs.getBoolean("sounds",true)) tapSound.play()
+            showSound()
+        }
+        form.put(View(this),1,6)
+        form.put(sound,-1,44)
+        form.put(View(this),1,6)
+        val provider=label("").apply { background=pill(colors.accent) }
+        form.put(provider,-1,44)
+        val base=field("Base URL",setting("base",providers.first().base))
+        val model=field(t("模型","Model"),setting("model",providers.first().model))
         val key=field("API Key","")
         key.inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        key.hint=if(setting("key").isEmpty()) "API Key" else t("已保存，留空保留","Saved · leave blank to keep")
-        fun preset(name:String,url:String,id:String) {
-            if(presets.childCount>0) presets.put(View(this),6,1)
-            presets.put(label(name){ base.setText(url); model.setText(id) }.apply { background=pill(mint) },0,36,1f)
+        fun saved(url:String)=if(url==setting("base")) setting("key") else setting("key:$url")
+        val custom=t("自定义","Custom")
+        fun updateProvider() {
+            val url=base.text.toString().trim().trimEnd('/')
+            provider.text=(providers.find { it.base==url }?.name ?: custom)+"  ▾"
+            key.hint=if(saved(url).isEmpty()) "API Key" else t("已保存，留空保留","Saved · leave blank to keep")
         }
-        preset("OpenAI","https://api.openai.com/v1","gpt-4o-mini")
-        preset("DeepSeek","https://api.deepseek.com/v1","deepseek-chat")
+        updateProvider()
+        base.addTextChangedListener(object:TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
+            override fun onTextChanged(s:CharSequence?,a:Int,b:Int,c:Int){}
+            override fun afterTextChanged(s:Editable?) {
+                key.text.clear()
+                updateProvider()
+            }
+        })
+        provider.onTap {
+            AlertDialog.Builder(this).setTitle(t("模型供应商","Provider"))
+                .setItems((providers.map { it.name }+custom).toTypedArray()){ _,i ->
+                    playTap()
+                    val selected=providers.getOrNull(i)
+                    base.setText(selected?.base.orEmpty())
+                    model.setText(selected?.let { setting("model:"+it.base,it.model) }.orEmpty())
+                    if(selected==null) base.requestFocus()
+                }.show().listView.isSoundEffectsEnabled=false
+        }
         form.put(label(t("停顿后自动发送原文至所选服务，可能产生费用。","Text is sent automatically after a pause. Charges may apply."),13),-1,-2)
         val dialog=AlertDialog.Builder(this).setTitle(t("设置","Settings")).setView(ScrollView(this).apply { addView(form) })
             .setNegativeButton(t("取消","Cancel"),null).setPositiveButton(t("保存","Save"),null).show()
@@ -335,17 +374,26 @@ class MainActivity: Activity() {
             val token=key.text.toString().trim()
             if(runCatching { endpoint(url) }.isFailure) { base.error="HTTPS Base URL"; return@onTap }
             if(id.isEmpty()) { model.error="Model"; return@onTap }
-            if(token.isEmpty() && setting("key").isNotEmpty() && url!=setting("base")) {
+            if(token.isEmpty() && saved(url).isEmpty() && setting("key").isNotEmpty()) {
                 key.error=t("请为该地址输入 Key","Enter a key for this URL"); return@onTap
             }
-            val secret=if(token.isEmpty()) setting("key") else runCatching { Vault.encrypt(token) }.getOrElse {
+            val secret=if(token.isEmpty()) saved(url) else runCatching { Vault.encrypt(token) }.getOrElse {
                 key.error="Android Keystore"; return@onTap
             }
             val choice=if(ui==0) "" else options[ui]
             val changed=choice!=setting("ui")
-            prefs.edit().putString("base",url).putString("key",secret).putString("model",id).putString("ui",choice).apply()
+            val old=setting("base")
+            val modelChanged=id!=setting("model")
+            val editor=prefs.edit()
+            if(old.isNotEmpty()) editor.putString("key:$old",setting("key")).putString("model:$old",setting("model"))
+            editor.putBoolean("sounds",sounds).putString("key:$url",secret).putString("model:$url",id)
+                .putString("base",url).putString("key",secret).putString("model",id).putString("ui",choice).apply()
             dialog.dismiss()
-            if(changed) recreate() else schedule()
+            if(changed) recreate() else if(old!=url) {
+                cancel()
+                result.text=""
+                result.hint=if(source.length()>0) t("已切换服务，点击重译","Provider changed. Tap retry.") else t("译文","Translation")
+            } else if(token.isNotEmpty() || modelChanged) schedule()
         }
     }
     private var picker:AlertDialog?=null
