@@ -62,3 +62,19 @@ class Request {
         }
     }
 }
+
+fun listModels(base:String,token:String):List<String> {
+    val http=URL(endpoint(base), "../models").openConnection() as HttpsURLConnection
+    try {
+        http.instanceFollowRedirects=false
+        http.connectTimeout=6000
+        http.readTimeout=10000
+        if(token.isNotEmpty()) http.setRequestProperty("Authorization","Bearer "+token)
+        if(http.responseCode !in 200..299) error("HTTP "+http.responseCode)
+        val models=JSONObject(http.inputStream.bufferedReader().use { it.readText() }).getJSONArray("data")
+        return (0 until models.length()).map { models.getJSONObject(it).getString("id") }
+            .filter { it.isNotBlank() }.distinct().sorted().also { require(it.isNotEmpty()) }
+    } finally {
+        http.disconnect()
+    }
+}

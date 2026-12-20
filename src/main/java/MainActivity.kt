@@ -186,13 +186,27 @@ class MainActivity: Activity() {
         out.putString("input",source.text.toString())
         out.putString("output",result.text.toString())
     }
-    private val show=Runnable {
-        if(hasWindowFocus() && !isFinishing) {
+    private var attempts=0
+    private val show=object:Runnable {
+        override fun run() {
+        if(hasWindowFocus() && !isFinishing && !isDestroyed) {
+            if(Build.VERSION.SDK_INT>=30 && source.rootWindowInsets?.isVisible(WindowInsets.Type.ime())==true) return
             source.requestFocus()
+            if(Build.VERSION.SDK_INT>=30) source.windowInsetsController?.show(WindowInsets.Type.ime())
             getSystemService(InputMethodManager::class.java).showSoftInput(source,0)
+            if(Build.VERSION.SDK_INT>=30 && ++attempts<3) source.postDelayed(this,260)
+        }
         }
     }
-    private fun keyboard() { source.removeCallbacks(show); source.postDelayed(show,120) }
+    private fun keyboard() {
+        attempts=0
+        source.removeCallbacks(show)
+        source.postDelayed(show,65)
+    }
+    override fun onResume() {
+        super.onResume()
+        keyboard()
+    }
     override fun onWindowFocusChanged(focus:Boolean) {
         super.onWindowFocusChanged(focus)
         if(focus && ::source.isInitialized) keyboard()
@@ -214,13 +228,25 @@ class MainActivity: Activity() {
     }
     private fun choose(first:Boolean) {
         val offset=if(first) 0 else 1
-        AlertDialog.Builder(this).setItems(languages.drop(offset).toTypedArray()){ _,i ->
+        val anchor=if(first) top else bottom
+        val list=ListView(this)
+        val popup=PopupWindow(list,dp(190),dp(200),false)
+        popup.setBackgroundDrawable(box(Color.WHITE,18))
+        popup.elevation=dp(8).toFloat()
+        popup.isOutsideTouchable=true
+        popup.inputMethodMode=PopupWindow.INPUT_METHOD_NEEDED
+        popup.height=minOf(dp(280),popup.getMaxAvailableHeight(anchor))
+        list.adapter=ArrayAdapter(this,android.R.layout.simple_list_item_1,languages.drop(offset))
+        list.isSoundEffectsEnabled=false
+        list.setOnItemClickListener { _,_,i,_ ->
+            popup.dismiss()
             playTap()
             source.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             if(first) from=i else to=i+1
             if(from==to) { if(first) to=if(from==1) 2 else 1 else from=0 }
             refresh(); schedule()
-        }.show().listView.isSoundEffectsEnabled=false
+        }
+        popup.showAsDropDown(anchor)
     }
     private fun swap() {
         val old=source.text.toString()
@@ -336,9 +362,58 @@ class MainActivity: Activity() {
         form.put(provider,-1,44)
         val base=field("Base URL",setting("base",providers.first().base))
         val model=field(t("模型","Model"),setting("model",providers.first().model))
+        val actions=row()
+        val pickModel=label(t("选择模型","Choose model")).apply { background=pill(mint) }
+        val fetch=label(t("从服务获取","Fetch models")).apply { background=pill(mint) }
+        actions.put(pickModel,0,40,1f)
+        actions.put(View(this),6,1)
+        actions.put(fetch,0,40,1f)
+        form.put(actions,-1,48)
         val key=field("API Key","")
         key.inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         fun saved(url:String)=if(url==setting("base")) setting("key") else setting("key:$url")
+        fun currentBase()=base.text.toString().trim().trimEnd('/')
+        fun displayModels(ids:List<String>) {
+            val items=ids.filter { it.isNotBlank() }.distinct()
+            if(items.isEmpty()) {
+                model.error=t("请手填或从服务获取","Type or fetch a model")
+                return
+            }
+            AlertDialog.Builder(this).setTitle(t("选择模型","Choose model"))
+                .setSingleChoiceItems(items.toTypedArray(),items.indexOf(model.text.toString())) { d,i ->
+                    playTap()
+                    model.setText(items[i])
+                    d.dismiss()
+                }.show().listView.isSoundEffectsEnabled=false
+        }
+        val fetched=mutableMapOf<String,List<String>>()
+        pickModel.onTap {
+            val url=currentBase()
+            displayModels(fetched[url] ?: (suggestions(url)+model.text.toString()))
+        }
+        fetch.onTap {
+            val url=currentBase()
+            if(runCatching { endpoint(url) }.isFailure) { base.error="HTTPS Base URL"; return@onTap }
+            val token=key.text.toString().trim()
+            val encrypted=saved(url)
+            fetch.isEnabled=false
+            fetch.text=t("获取中…","Loading…")
+            pool.execute {
+                val response=runCatching { listModels(url,token.ifEmpty { Vault.decrypt(encrypted) }) }
+                runOnUiThread {
+                    if(!isDestroyed && !isFinishing && fetch.isAttachedToWindow) {
+                        fetch.isEnabled=true
+                        fetch.text=t("从服务获取","Fetch models")
+                        if(currentBase()==url) response.fold({
+                            fetched[url]=it
+                            displayModels(it)
+                        },{
+                            Toast.makeText(this,t("获取失败，请检查 Key 或手填模型","Check key or enter a model manually"),Toast.LENGTH_SHORT).show()
+                        })
+                    }
+                }
+            }
+        }
         val custom=t("自定义","Custom")
         fun updateProvider() {
             val url=base.text.toString().trim().trimEnd('/')

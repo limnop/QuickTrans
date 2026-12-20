@@ -10,8 +10,8 @@ android {
         minSdk = 29
         testInstrumentationRunner = "dev.limnop.quicktrans.ProtocolTest"
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
     }
     buildTypes {
         release {
