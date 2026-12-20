@@ -8,6 +8,7 @@ android {
     compileSdk = 35
     defaultConfig {
         minSdk = 29
+        testInstrumentationRunner = "dev.limnop.quicktrans.ProtocolTest"
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"

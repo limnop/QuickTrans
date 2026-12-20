@@ -40,9 +40,7 @@ fun endpoint(base: String): URL {
 class Request {
     @Volatile var connection: HttpsURLConnection? = null
     fun translate(base:String, model:String, secret:String, instruction:String, input:String):String {
-        fun message(role:String,text:String) = JSONObject().put("role",role).put("content",text)
-        val body = JSONObject().put("model",model).put("messages",JSONArray()
-            .put(message("system",instruction)).put(message("user",input)))
+        val body=TranslationProtocol.body(model,instruction,input)
         val http = endpoint(base).openConnection() as HttpsURLConnection
         connection = http
         try {
@@ -53,10 +51,11 @@ class Request {
             http.doOutput = true
             http.setRequestProperty("Authorization","Bearer "+Vault.decrypt(secret))
             http.setRequestProperty("Content-Type","application/json")
-            http.outputStream.use { it.write(body.toString().toByteArray()) }
+            http.outputStream.use { it.write(body.toByteArray()) }
             if (http.responseCode !in 200..299) error("HTTP "+http.responseCode)
-            return JSONObject(http.inputStream.bufferedReader().use { it.readText() })
-                .getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim().also { require(it.isNotEmpty()) }
+            val envelope=JSONObject(http.inputStream.bufferedReader().use { it.readText() })
+                .getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+            return TranslationProtocol.parse(envelope)
         } finally {
             http.disconnect()
             connection = null
